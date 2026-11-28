@@ -1,16 +1,18 @@
-# Build Stage
+# Build stage
 FROM golang:1.26.2-alpine AS builder
+ARG BIN_NAME=grafana-lxd-monitoring
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -o grafan-lxd-monitoring .
+RUN CGO_ENABLED=0 GOOS=linux go build -o /out/${BIN_NAME} .
 
-# Final Stage
-FROM alpine:latest
+# Final stage
+FROM alpine:3.21
+ARG BIN_NAME=grafana-lxd-monitoring
 RUN apk add --no-cache ca-certificates && adduser -D -u 10001 app
 USER app
 WORKDIR /home/app
-COPY --from=builder /app/grafan-lxd-monitoring-goapp .
+COPY --from=builder /out/${BIN_NAME} ./app-bin
 EXPOSE 8080
-CMD ["./grafan-lxd-monitoring-goapp"]
+CMD ["./app-bin"]
