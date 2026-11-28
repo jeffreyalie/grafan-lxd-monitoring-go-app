@@ -5,7 +5,7 @@
 .DEFAULT_GOAL := help
 
 # ---------- variables ----------
-HELM_CHART_PATH := ./helm-chart/kubernetes-app-nginx
+HELM_CHART_PATH := ./helm-chart
 MODULE_NAME = grafan-lxd-monitoring
 BUILD_OUTPUT = /tmp/main
 GO = docker run --rm --user $(shell id -u):$(shell id -g) \

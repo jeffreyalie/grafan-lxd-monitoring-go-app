@@ -17,8 +17,6 @@ env:
   RELEASENAME: grafan-lxd-monitoring-goapp
   HELM_CHART_DIR: ./helm-chart
   NAMESPACE: grafana-monitoring
-  
-
 
 jobs:
   # ----------------------------------------------------------------
@@ -103,7 +101,7 @@ jobs:
         run: echo "Built and pushed ${{ env.IMAGE_REPO }}:${{ env.IMAGE_TAG }} successfully"
 
   # ----------------------------------------------------------------
-  # Job 2: Deploy to grafan-lxd-monitoring-goapp  
+  # Job 2: Deploy to grafan-lxd-monitoring-goapp
   # ----------------------------------------------------------------
   deploy-grafana-lxd-monitoring-goapp:
     needs: build-pr
@@ -112,12 +110,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      
+
       - name: Install helm
         uses: azure/setup-helm@v4
         with:
           version: 'v3.16.4'
-      
+
       - name: Install kubectl
         uses: azure/setup-kubectl@v4
 
@@ -173,4 +171,3 @@ jobs:
         run: |
           rm -f /tmp/kubeconfig
           echo "Kubeconfig cleaned up successfully"
-
