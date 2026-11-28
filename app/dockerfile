@@ -11,6 +11,6 @@ FROM alpine:latest
 RUN apk add --no-cache ca-certificates && adduser -D -u 10001 app
 USER app
 WORKDIR /home/app
-COPY --from=builder /app/grafan-lxd-monitoring .
+COPY --from=builder /app/grafan-lxd-monitoring-goapp .
 EXPOSE 8080
-CMD ["./grafan-lxd-monitoring"]
+CMD ["./grafan-lxd-monitoring-goapp"]

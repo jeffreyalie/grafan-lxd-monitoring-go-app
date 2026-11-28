@@ -1,4 +1,4 @@
-module grafan-lxd-monitoring
+module grafan-lxd-monitoring-goapp
 
 go 1.26.2
 
