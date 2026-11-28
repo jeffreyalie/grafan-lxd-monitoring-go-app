@@ -3,7 +3,7 @@ name: Destroy Deployment
 on:
   workflow_dispatch:
 
-env::
+env:
   NAMESPACE: grafana-monitoring
   RELEASENAME: grafan-lxd-monitoring-goapp
 
