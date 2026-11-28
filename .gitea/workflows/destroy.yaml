@@ -2,19 +2,9 @@ name: Destroy Deployment
 
 on:
   workflow_dispatch:
-    inputs:
-      namespace:
-        description: 'Namespace to uninstall from'
-        required: true
-        default: 'dev'
-        type: choice
-        options:
-          - dev
-          - staging
-          - live
 
-  env::
-    RELEASENAME: grafan-lxd-monitoring-goapp
+env::
+  RELEASENAME: grafan-lxd-monitoring-goapp
 
 jobs:
   uninstall:
