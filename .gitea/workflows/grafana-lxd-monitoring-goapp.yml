@@ -148,7 +148,7 @@ jobs:
           fi
           echo "Kubeconfig fetched successfully"
 
-      - name: Deploy ${{ env.RELEASENAME }} to namespace ${{ env.NAMESPACE }}
+      - name: Deploy grafan-lxd-monitoring-goapp to grafana-monitoring
         run: |
           export KUBECONFIG=/tmp/kubeconfig
 
