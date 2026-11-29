@@ -45,8 +45,8 @@ jobs:
     needs: [go-linting]                 # use your lint job id(s)
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     env:
-      VAULT_ADDR:      ${{ secrets.VAULT_ADDR }}
-      VAULT_ROLE_ID:   ${{ secrets.VAULT_ROLE_ID }}
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
     steps:
       - uses: azure/setup-kubectl@v4
@@ -79,7 +79,7 @@ jobs:
               --from-literal=VAULT_SECRET_ID="$VAULT_SECRET_ID" \
               -n "$NS" --dry-run=client -o yaml | kubectl apply -f -
           done
-      
+
       # Used by container to pull image from harbor via deployment.yaml
       - name: Create harbor-pull secret in namespaces
         run: |
