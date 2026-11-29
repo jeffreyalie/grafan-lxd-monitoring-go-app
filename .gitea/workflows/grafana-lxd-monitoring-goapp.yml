@@ -36,7 +36,7 @@ jobs:
       app_dir: "app"
       go_ver: "1.26.2"  # check go.mod first
   # ----------------------------------------------------------------
-  # Job 0.2: Create name space secrets
+  # Job 0.2: Create name space secrets used within microk8s
   # ----------------------------------------------------------------
   namespace-secrets:
     name: Create namespace secrets
@@ -109,7 +109,7 @@ jobs:
   # Job 1: Build & push the Docker image (no approval needed)
   # ----------------------------------------------------------------
   build-pr:
-    needs: go-linting
+    needs: namespace-secrets
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
