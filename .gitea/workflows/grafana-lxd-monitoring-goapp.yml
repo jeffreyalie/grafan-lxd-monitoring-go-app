@@ -16,6 +16,7 @@ env:
   IMAGE_TAG: pr-${{ github.run_number }}
   RELEASENAME: grafan-lxd-monitoring-goapp
   HELM_CHART_DIR: ./helm-chart
+  HARBOR_ADDRESS: harbor.local
   NAMESPACE: grafana-monitoring
 
 jobs:
@@ -47,7 +48,6 @@ jobs:
       VAULT_ADDR:      ${{ secrets.VAULT_ADDR }}
       VAULT_ROLE_ID:   ${{ secrets.VAULT_ROLE_ID }}
       VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
-      HARBOR_ADDRESS:  ${{ secrets.HARBOR_ADDRESS }}   # or vars.HARBOR_ADDRESS
     steps:
       - uses: azure/setup-kubectl@v4
 
@@ -95,7 +95,7 @@ jobs:
 
           for NS in dev staging; do
             kubectl create secret docker-registry harbor-pull \
-              --docker-server="$HARBOR_ADDRESS" \
+              --docker-server="${{ env.HARBOR_ADDRESS }}" \
               --docker-username="$HARBOR_USERNAME" \
               --docker-password="$HARBOR_PASSWORD" \
               -n "$NS" --dry-run=client -o yaml | kubectl apply -f -
@@ -150,7 +150,7 @@ jobs:
           echo "::add-mask::$HARBOR_PASSWORD"
 
           # Authenticate Docker
-          printf '%s' "$HARBOR_PASSWORD" | docker login harbor.local \
+          printf '%s' "$HARBOR_PASSWORD" | docker "${{ env.HARBOR_ADDRESS }}" \
             --username "$HARBOR_USERNAME" \
             --password-stdin
 
