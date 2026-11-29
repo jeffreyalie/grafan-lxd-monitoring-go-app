@@ -175,7 +175,7 @@ kube-prometheus-stack must already be running and configured so that:
 ### One-time infrastructure setup
 
 **MicroK8s level secrests** — create namespaces and inject OpenBao credentials as K8s secrets.
-used by Goapp via opensec() for lxd certs
+used by Goapp via opensec() <--- os.Getenv () <--- values.yaml (existingSecretName: "openbao-creds") <--- deployemnt.yaml (env: to container)
 ```bash
 microk8s kubectl create namespace grafana-monitoring
 
