@@ -1,22 +1,38 @@
-name: grafana-lxd-monitoring-go-app
+name: (dev - staging - live)
 
-# ------------------------------------------------------------------
-# Switch to pull_request: trigger once you've validated this works:
-#
-# on:
-#   pull_request:
-#     branches: [ main ]
-# ------------------------------------------------------------------
 on:
+  # pull_request:
+  #   types:
+  #     - opened
+  #     - synchronize
+  #     - reopened
+  #   branches:
+  #     - main
+
+  # push:
+  #   branches:
+  #     - main
+
   workflow_dispatch:
+    inputs:
+      IMAGE_TAG:
+        description: Harbor image tag to deploy
+        required: true
+        type: string
+      LINT_ONLY:
+        description: Run linting only (skip build and deployment)
+        required: true
+        type: boolean
+        default: false
 
 env:
-  # MicroK8s server IP (update in Gitea org secrets when changing)
+  VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
   IMAGE_REPO: harbor.local/microk8s/grafan-lxd-monitoring-goapp
-  IMAGE_TAG: pr-${{ github.run_number }}
+  IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+  imagePullSecrets: harbor-pull   # <----used by containerd to pull harbor image defined in deployment.yaml (imagePullSecrets: harbor-pull)
+  existingSecretName: openbao-creds   # <----used by Goapp via opensec() <--- os.Getenv () <--- values.yaml (existingSecretName: "openbao-creds") <--- deployemnt.yaml (env: to container)
   RELEASENAME: grafan-lxd-monitoring-goapp
-  HELM_CHART_DIR: ./helm-chart
-  HARBOR_ADDRESS: harbor.local
+  HELM_CHART_PATH: ./helm-chart
   NAMESPACE: grafana-monitoring
 
 jobs:
@@ -26,65 +42,59 @@ jobs:
   yaml-linting:
     uses: admin/reusable-linting/.gitea/workflows/lint.yaml@main
     with:
-      helm_dir: "./helm-chart"
-  # ----------------------------------------------------------------
-  # Job 0.1: Linting
-  # ----------------------------------------------------------------
+      hHELM_DIR: "./helm-chart"
+
   go-linting:
     needs: yaml-linting
     uses: admin/reusable-linting/.gitea/workflows/go_lint.yaml@main
     with:
-      app_dir: "app"
-      go_ver: "1.26.2"  # check go.mod first
+      APP_DIR: "./app"
+      GO_VER: "1.26.2"  # check go.mod first
   # ----------------------------------------------------------------
-  # Job 0.2: Create name space secrets used within microk8s
+  # Job 1: Create name space secrets used within microk8s
   # ----------------------------------------------------------------
   namespace-secrets:
     name: Create namespace secrets
-    runs-on: ubuntu-latest        # or your self-hosted label
-    needs: [go-linting]                 # use your lint job id(s)
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
-    env:
-      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
-      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
-      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+    if: ${{ !inputs.LINT_ONLY }}
+    runs-on: ubuntu-latest
+    needs: go-linting
+
     steps:
       - uses: azure/setup-kubectl@v4
+      - name: Login to OpenBao - fetch kubeconfig - fetch harbor secrets - create harbor-pull secret in namespace
+        env:
+          VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+          VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
+          VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
 
-      - name: Login to OpenBao
         run: |
-          T=$(curl -fsSk -X POST "${VAULT_ADDR}/v1/auth/approle/login" \
+          set -euo pipefail
+
+          : "${VAULT_ADDR:?VAULT_ADDR is required}"
+          : "${VAULT_ROLE_ID:?VAULT_ROLE_ID is required}"
+          : "${VAULT_SECRET_ID:?VAULT_SECRET_ID is required}"
+
+          # login to openbao and fetch vault token
+          VAULT_TOKEN=$(curl -fsSk -X POST "${VAULT_ADDR}/v1/auth/approle/login" \
+              -H "Content-Type: application/json" \
               -d "{\"role_id\":\"${VAULT_ROLE_ID}\",\"secret_id\":\"${VAULT_SECRET_ID}\"}" \
-              | jq -r '.auth.client_token')
-          [ -n "$T" ] && [ "$T" != "null" ] || { echo "OpenBao login failed"; exit 1; }
-          echo "::add-mask::$T"
-          echo "VAULT_TOKEN=$T" >> "$GITHUB_ENV"
+              | jq -r '.auth.client_token // empty')
+          [ -n "$VAULT_TOKEN" ] || { echo "OpenBao login failed"; exit 1; }
+          echo "::add-mask::$VAULT_TOKEN"
 
-      - name: Fetch kubeconfig
-        run: |
+          # fetch kubeconfig for kubectl
           mkdir -p ~/.kube
           curl -fsSk -H "X-Vault-Token: ${VAULT_TOKEN}" \
             "${VAULT_ADDR}/v1/homelab/data/microk8s" \
             | jq -r '.data.data.kubeconfig' > ~/.kube/config
           chmod 600 ~/.kube/config
           [ -s ~/.kube/config ] || { echo "empty kubeconfig"; exit 1; }
-      # used by Goapp via opensec() <--- os.Getenv () <--- values.yaml (existingSecretName: "openbao-creds") <--- deployemnt.yaml (env: to container)
-      - name: Create openbao-creds in namespaces
-        run: |
-          for NS in dev staging; do
-            kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
-            kubectl create secret generic openbao-creds \
-              --from-literal=VAULT_ADDR="$VAULT_ADDR" \
-              --from-literal=VAULT_ROLE_ID="$VAULT_ROLE_ID" \
-              --from-literal=VAULT_SECRET_ID="$VAULT_SECRET_ID" \
-              -n "$NS" --dry-run=client -o yaml | kubectl apply -f -
-          done
+          echo "kubeconfig fetched successfully"
 
-      # Used by container to pull image from harbor via deployment.yaml
-      - name: Create harbor-pull secret in namespaces
-        run: |
+          # fetch harbor credentials for creating harbor-pull secret in namespace
           HARBOR_SECRET=$(curl -fsSk -H "X-Vault-Token: ${VAULT_TOKEN}" \
             "${VAULT_ADDR}/v1/homelab/data/harbor")
+          HARBOR_ADDRESS=$(echo "$HARBOR_SECRET" | jq -r '.data.data.harbor_addr')
           HARBOR_USERNAME=$(echo "$HARBOR_SECRET" | jq -r '.data.data.kube_username')
           HARBOR_PASSWORD=$(echo "$HARBOR_SECRET" | jq -r '.data.data.kube_password')
           for v in "$HARBOR_USERNAME" "$HARBOR_PASSWORD"; do
@@ -92,13 +102,39 @@ jobs:
           done
           echo "::add-mask::$HARBOR_USERNAME"
           echo "::add-mask::$HARBOR_PASSWORD"
+          echo "$HARBOR_ADDRESS"
 
-          for NS in dev staging; do
-            kubectl create secret docker-registry harbor-pull \
-              --docker-server="${{ env.HARBOR_ADDRESS }}" \
-              --docker-username="$HARBOR_USERNAME" \
-              --docker-password="$HARBOR_PASSWORD" \
-              -n "$NS" --dry-run=client -o yaml | kubectl apply -f -
+          # create openabao secrets to namespace
+          : "${NAMESPACE:?NAMESPACE is required}"
+          : "${existingSecretName:?existingSecretName is required}"
+          for NS in $NAMESPACE; do
+            if kubectl create secret generic "$existingSecretName" \
+              --from-literal=VAULT_ADDR="$VAULT_ADDR" \
+              --from-literal=VAULT_ROLE_ID="$VAULT_ROLE_ID" \
+              --from-literal=VAULT_SECRET_ID="$VAULT_SECRET_ID" \
+              -n "$NS" --dry-run=client -o yaml | kubectl apply -f - ; then
+              echo "$existingSecretName secret applied in $NS"
+            else
+              echo "ERROR: failed to apply $existingSecretName secret in $NS"
+              exit 1
+            fi
+          done
+
+          # create harbor-pull secret in namespace
+          : "${NAMESPACE:?NAMESPACE is required}"
+          : "${imagePullSecrets:?imagePullSecrets is required}"
+          : "${HARBOR_ADDRESS:?HARBOR_ADDRESS is required}"
+          for NS in $NAMESPACE; do
+            if kubectl create secret docker-registry "$imagePullSecrets" \
+                --docker-server="$HARBOR_ADDRESS" \
+                --docker-username="$HARBOR_USERNAME" \
+                --docker-password="$HARBOR_PASSWORD" \
+                -n "$NS" --dry-run=client -o yaml | kubectl apply -f -; then
+              echo "$imagePullSecrets secret applied in $NS"
+            else
+              echo "ERROR: failed to apply $imagePullSecrets secret in $NS"
+              exit 1
+            fi
           done
 
       - name: Cleanup
@@ -106,39 +142,44 @@ jobs:
         run: rm -f ~/.kube/config
 
   # ----------------------------------------------------------------
-  # Job 1: Build & push the Docker image (no approval needed)
+  # Job 2: Build & push the Docker image (no approval needed)
   # ----------------------------------------------------------------
   build-pr:
     needs: namespace-secrets
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Connect to Harbor via OpenBao credentials for docekr push
+      - name: Login to OpenBao - fetch harbor credentials - docker login to harbor
+
         env:
           VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
           VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
           VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+
         run: |
-          # Authenticate with AppRole
-          VAULT_TOKEN=$(curl -s -k -X POST "${VAULT_ADDR}/v1/auth/approle/login" \
-            -H "Content-Type: application/json" \
-            -d "{\"role_id\":\"${VAULT_ROLE_ID}\",\"secret_id\":\"${VAULT_SECRET_ID}\"}" \
-            | jq -r '.auth.client_token')
+          set -euo pipefail
 
-          if [ -z "$VAULT_TOKEN" ] || [ "$VAULT_TOKEN" = "null" ]; then
-            echo "ERROR: OpenBao login failed"
-            exit 1
-          fi
+          : "${VAULT_ADDR:?VAULT_ADDR is required}"
+          : "${VAULT_ROLE_ID:?VAULT_ROLE_ID is required}"
+          : "${VAULT_SECRET_ID:?VAULT_SECRET_ID is required}"
 
-              [ -n "$VAULT_TOKEN" ] && [ "$VAULT_TOKEN" != "null" ]
+          # login to openbao and fetch vault token
+          VAULT_TOKEN=$(curl -fsSk -X POST "${VAULT_ADDR}/v1/auth/approle/login" \
+              -H "Content-Type: application/json" \
+              -d "{\"role_id\":\"${VAULT_ROLE_ID}\",\"secret_id\":\"${VAULT_SECRET_ID}\"}" \
+              | jq -r '.auth.client_token // empty')
+          [ -n "$VAULT_TOKEN" ] || { echo "OpenBao login failed"; exit 1; }
+          echo "::add-mask::$VAULT_TOKEN"
 
-          # Retrieve Harbor credentials
+          # fetch Harbor credentials
           HARBOR_SECRET=$(curl -fsSk \
             -H "X-Vault-Token: ${VAULT_TOKEN}" \
             "${VAULT_ADDR}/v1/homelab/data/harbor")
 
+          HARBOR_ADDRESS=$(echo "$HARBOR_SECRET" | jq -r '.data.data.harbor_addr')
           HARBOR_USERNAME=$(echo "$HARBOR_SECRET" | jq -r '.data.data.runner_username')
           HARBOR_PASSWORD=$(echo "$HARBOR_SECRET" | jq -r '.data.data.runner_password')
 
@@ -149,33 +190,38 @@ jobs:
           echo "::add-mask::$HARBOR_USERNAME"
           echo "::add-mask::$HARBOR_PASSWORD"
 
-          # Authenticate Docker
-          printf '%s' "$HARBOR_PASSWORD" | docker "${{ env.HARBOR_ADDRESS }}" \
+          # Authenticate Docker to Harbor
+          : "${HARBOR_USERNAME:?kube_username missing in homelab/data/harbor}"
+          : "${HARBOR_PASSWORD:?kube_password missing in homelab/data/harbor}"
+          : "${HARBOR_ADDRESS:?HARBOR_ADDRESS is required}"
+          printf '%s' "$HARBOR_PASSWORD" | docker login "$HARBOR_ADDRESS" \
             --username "$HARBOR_USERNAME" \
             --password-stdin
 
-          echo "Successfully authenticated with Harbor"
+          echo "Successfully authenticated with ${{ env.HARBOR_ADDRESS }}"
 
       - name: Build Docker image
         run: |
           docker build \
-            -t ${{ env.IMAGE_REPO }}:${{ env.IMAGE_TAG }} \
+            -t "$IMAGE_REPO:$IMAGE_TAG" \
             ./app
 
       - name: Push to local registry
         run: |
-          docker push ${{ env.IMAGE_REPO }}:${{ env.IMAGE_TAG }}
+          docker push "$IMAGE_REPO:$IMAGE_TAG"
 
       - name: Summary
-        run: echo "Built and pushed ${{ env.IMAGE_REPO }}:${{ env.IMAGE_TAG }} successfully"
+        run: echo Built and pushed "$IMAGE_REPO:$IMAGE_TAG" successfully
 
   # ----------------------------------------------------------------
-  # Job 2: Deploy to grafan-lxd-monitoring-goapp
+  # Job 3: Deploy to grafan-lxd-monitoring-goapp
   # ----------------------------------------------------------------
   deploy-grafana-lxd-monitoring-goapp:
     needs: build-pr
     runs-on: ubuntu-latest
-    # environment: dev           # ← Gitea environment gate (add reviewers in repo settings)
+    
+    environment: grafana-monitoring           # ← Gitea environment gate (add reviewers in repo settings)
+    
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -188,55 +234,69 @@ jobs:
       - name: Install kubectl
         uses: azure/setup-kubectl@v4
 
-      - name: Fetch MicroK8s kubeconfig from OpenBao
+      - name: login to OpenBao - fetch kubeconfig
+
         env:
           VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
           VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
           VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+
         run: |
-          # Authenticate with AppRole
-          VAULT_TOKEN=$(curl -s -k -X POST "${VAULT_ADDR}/v1/auth/approle/login" \
-            -H "Content-Type: application/json" \
-            -d "{\"role_id\":\"${VAULT_ROLE_ID}\",\"secret_id\":\"${VAULT_SECRET_ID}\"}" \
-            | jq -r '.auth.client_token')
+          set -euo pipefail
 
-          if [ -z "$VAULT_TOKEN" ] || [ "$VAULT_TOKEN" = "null" ]; then
-            echo "ERROR: OpenBao login failed"
-            exit 1
-          fi
+          : "${VAULT_ADDR:?VAULT_ADDR is required}"
+          : "${VAULT_ROLE_ID:?VAULT_ROLE_ID is required}"
+          : "${VAULT_SECRET_ID:?VAULT_SECRET_ID is required}"
 
-          # Fetch kubeconfig
-          curl -s -k \
-            -H "X-Vault-Token: ${VAULT_TOKEN}" \
+          # login to openbao and fetch vault token
+           VAULT_TOKEN=$(curl -fsSk -X POST "${VAULT_ADDR}/v1/auth/approle/login" \
+              -H "Content-Type: application/json" \
+              -d "{\"role_id\":\"${VAULT_ROLE_ID}\",\"secret_id\":\"${VAULT_SECRET_ID}\"}" \
+              | jq -r '.auth.client_token // empty')
+          [ -n "$VAULT_TOKEN" ] || { echo "OpenBao login failed"; exit 1; }
+          echo "::add-mask::$VAULT_TOKEN"
+
+          # fetch kubeconfig
+          mkdir -p ~/.kube
+          curl -fsSk -H "X-Vault-Token: ${VAULT_TOKEN}" \
             "${VAULT_ADDR}/v1/homelab/data/microk8s" \
-            | jq -r '.data.data.kubeconfig' > /tmp/kubeconfig
+            | jq -r '.data.data.kubeconfig' > ~/.kube/config
+          chmod 600 ~/.kube/config
+          [ -s ~/.kube/config ] || { echo "empty kubeconfig"; exit 1; }
 
-          if [ ! -s /tmp/kubeconfig ]; then
-            echo "ERROR: kubeconfig fetch failed or empty"
-            exit 1
-          fi
-          echo "Kubeconfig fetched successfully"
-
-      - name: Deploy grafan-lxd-monitoring-goapp to grafana-monitoring
+      - name: Deploy to ${{ env.NAMESPACE }} namespace
         run: |
-          export KUBECONFIG=/tmp/kubeconfig
+          set -euo pipefail
 
-          helm upgrade --install ${{ env.RELEASENAME }} ${{ env.HELM_CHART_DIR }} \
-            --namespace ${{ env.NAMESPACE }} \
+          : "${NAMESPACE:?NAMESPACE is required}"
+          : "${IMAGE_REPO:?IMAGE_REPO is required}"
+          : "${IMAGE_TAG:?IMAGE_TAG is required}"
+          : "${RELEASE_NAME:?RELEASE_NAME is required}"
+
+          helm upgrade --install "$RELEASE_NAME" "$HELM_CHART_PATH" \
+            --namespace "$NAMESPACE" \
             --create-namespace \
-            --set image.repository=${{ env.IMAGE_REPO }} \
-            --set image.tag=${{ env.IMAGE_TAG }} \
+            --set image.repository="$IMAGE_REPO" \
+            --set image.tag="$IMAGE_TAG" \
             --wait --timeout 2m
+
+            echo "$RELEASE_NAME" deployed to "$NAMESPACE" successfully
 
       - name: Verify rollout
         run: |
-          export KUBECONFIG=/tmp/kubeconfig
-          kubectl rollout restart deployment/${{ env.RELEASENAME }} -n ${{ env.NAMESPACE }}
-          kubectl rollout status deployment/${{ env.RELEASENAME }} -n ${{ env.NAMESPACE }} --timeout=90s
-          echo "Deployment verified successfully"
+          kubectl rollout status deployment/"$RELEASE_NAME" -n "$NAMESPACE" --timeout=90s
+          echo "$RELEASE_NAME" restarted successfully
 
       - name: Cleanup kubeconfig
         if: always()
         run: |
-          rm -f /tmp/kubeconfig
-          echo "Kubeconfig cleaned up successfully"
+          rm -f ~/.kube/config
+          echo "PR pipeline completed successfully"
+          echo "Add $ACCESS_URL to your /etc/hosts file to access the app in ${{ env.NAMESPACE }}"
+
+      - name: Summary
+        run: |
+          echo Image repo is "$IMAGE_REPO"
+          echo Image tag is "$IMAGE_TAG"
+          echo Deployment name is "$RELEASE_NAME"
+          echo Access URL is "$ACCESS_URL"
