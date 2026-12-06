@@ -1,4 +1,4 @@
-name: (dev - staging - live)
+name: (grafan-lxd-monitoring-goapp)
 
 on:
   # pull_request:
@@ -31,9 +31,10 @@ env:
   IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
   imagePullSecrets: harbor-pull   # <----used by containerd to pull harbor image defined in deployment.yaml (imagePullSecrets: harbor-pull)
   existingSecretName: openbao-creds   # <----used by Goapp via opensec() <--- os.Getenv () <--- values.yaml (existingSecretName: "openbao-creds") <--- deployemnt.yaml (env: to container)
-  RELEASENAME: grafan-lxd-monitoring-goapp
+  RELEASE_NAME: grafan-lxd-monitoring-goapp
   HELM_CHART_PATH: ./helm-chart
   NAMESPACE: grafana-monitoring
+  VALUES_FILE: ./helm-chart/values.yaml
 
 jobs:
   # ----------------------------------------------------------------
@@ -42,7 +43,7 @@ jobs:
   yaml-linting:
     uses: admin/reusable-linting/.gitea/workflows/lint.yaml@main
     with:
-      hHELM_DIR: "./helm-chart"
+      HELM_DIR: "./helm-chart"
 
   go-linting:
     needs: yaml-linting
@@ -276,6 +277,7 @@ jobs:
           helm upgrade --install "$RELEASE_NAME" "$HELM_CHART_PATH" \
             --namespace "$NAMESPACE" \
             --create-namespace \
+            --values "$VALUES_FILE" \
             --set image.repository="$IMAGE_REPO" \
             --set image.tag="$IMAGE_TAG" \
             --wait --timeout 2m
