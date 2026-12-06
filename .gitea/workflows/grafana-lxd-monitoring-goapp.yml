@@ -145,7 +145,7 @@ jobs:
   # ----------------------------------------------------------------
   # Job 2: Build & push the Docker image (no approval needed)
   # ----------------------------------------------------------------
-  build-doceker-image:
+  build-docker-image:
     needs: namespace-secrets
     runs-on: ubuntu-latest
 
