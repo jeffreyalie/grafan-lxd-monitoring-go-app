@@ -145,7 +145,7 @@ jobs:
   # ----------------------------------------------------------------
   # Job 2: Build & push the Docker image (no approval needed)
   # ----------------------------------------------------------------
-  build-pr:
+  build-doceker-image:
     needs: namespace-secrets
     runs-on: ubuntu-latest
 
@@ -218,7 +218,7 @@ jobs:
   # Job 3: Deploy to grafan-lxd-monitoring-goapp
   # ----------------------------------------------------------------
   deploy-grafana-lxd-monitoring-goapp:
-    needs: build-pr
+    needs: build-docker-image
     runs-on: ubuntu-latest
 
     environment: grafana-monitoring
