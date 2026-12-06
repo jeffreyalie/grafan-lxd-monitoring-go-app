@@ -1,4 +1,4 @@
-name: (grafan-lxd-monitoring-goapp)
+name: grafan lxd-monitoring
 
 on:
   # pull_request:

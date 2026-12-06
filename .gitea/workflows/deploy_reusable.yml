@@ -1,4 +1,4 @@
-name: (grafan-lxd-monitoring-goapp) - reusable
+name: grafan lxd-monitoring - reusable
 
 on:
   # pull_request:
