@@ -219,9 +219,9 @@ jobs:
   deploy-grafana-lxd-monitoring-goapp:
     needs: build-pr
     runs-on: ubuntu-latest
-    
-    environment: grafana-monitoring           # ← Gitea environment gate (add reviewers in repo settings)
-    
+
+    environment: grafana-monitoring
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4

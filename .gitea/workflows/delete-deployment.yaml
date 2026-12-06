@@ -2,16 +2,34 @@ name: Delete Deployment
 
 on:
   workflow_dispatch:
+    inputs:
+      namespace:
+        description: '⚠️ Select namespace to uninstall deployment from'
+        required: true
+        type: choice
+        default: '-- select --'
+        options:
+          - '-- select --'
+          - grafana-monitoring
+
+      confirm:
+        description: '⚠️ I confirm that I want to uninstall this release'
+        required: true
+        type: boolean
+        default: false
 
 env:
-  NAMESPACE: grafana-monitoring
-  RELEASENAME: grafan-lxd-monitoring-goapp
+  RELEASE_NAME: grafan-lxd-monitoring-goapp
 
 jobs:
   uninstall:
+    if: ${{ inputs.namespace != '-- select --' && inputs.confirm == true }}
     runs-on: ubuntu-latest
-    # Optional: Require approval for destruction
-    environment: ${{ github.event.inputs.namespace }}
+
+    env:
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+      VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
+      VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
 
     steps:
       - name: Checkout
@@ -26,34 +44,43 @@ jobs:
         uses: azure/setup-kubectl@v4
 
       - name: Fetch Kubeconfig from OpenBao
-        env:
-          VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
-          VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
-          VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
         run: |
-          VAULT_TOKEN=$(curl -s -k -X POST "${VAULT_ADDR}/v1/auth/approle/login" \
-            -H "Content-Type: application/json" \
-            -d "{\"role_id\":\"${VAULT_ROLE_ID}\",\"secret_id\":\"${VAULT_SECRET_ID}\"}" \
-            | jq -r '.auth.client_token')
+          set -euo pipefail
 
-          curl -s -k -H "X-Vault-Token: ${VAULT_TOKEN}" \
+          : "${VAULT_ADDR:?VAULT_ADDR is required}"
+          : "${VAULT_ROLE_ID:?VAULT_ROLE_ID is required}"
+          : "${VAULT_SECRET_ID:?VAULT_SECRET_ID is required}"
+
+          # login to openbao and fetch vault token
+           VAULT_TOKEN=$(curl -fsSk -X POST "${VAULT_ADDR}/v1/auth/approle/login" \
+              -H "Content-Type: application/json" \
+              -d "{\"role_id\":\"${VAULT_ROLE_ID}\",\"secret_id\":\"${VAULT_SECRET_ID}\"}" \
+              | jq -r '.auth.client_token // empty')
+          [ -n "$VAULT_TOKEN" ] || { echo "OpenBao login failed"; exit 1; }
+          echo "::add-mask::$VAULT_TOKEN"
+
+          # fetch kubeconfig
+          mkdir -p ~/.kube
+          curl -fsSk -H "X-Vault-Token: ${VAULT_TOKEN}" \
             "${VAULT_ADDR}/v1/homelab/data/microk8s" \
-            | jq -r '.data.data.kubeconfig' > /tmp/kubeconfig
+            | jq -r '.data.data.kubeconfig' > ~/.kube/config
+          chmod 600 ~/.kube/config
+          [ -s ~/.kube/config ] || { echo "empty kubeconfig"; exit 1; }
 
       - name: Helm Uninstall
         run: |
-          export KUBECONFIG=/tmp/kubeconfig
-          echo "Uninstalling from namespace: ${{ github.event.inputs.namespace }}"
+          set -euo pipefail
+
+          : "${RELEASE_NAME:?RELEASE_NAME is required}"
 
           # Use --wait to ensure resources are actually gone before finishing
-          helm uninstall ${{ env.RELEASENAME }} \
-            --namespace ${{ env.NAMESPACE }} \
+          helm uninstall "$RELEASE_NAME" \
+            --namespace ${{ github.event.inputs.namespace }} \
             --wait || echo "Release not found, skipping."
 
-      - name: Cleanup remaining ConfigMaps
+      - name: Cleanup kubeconfig
+        if: always()
         run: |
-          export KUBECONFIG=/tmp/kubeconfig
-          # Sometimes the dashboard configmap isn't part of the helm release
-          # if it was created manually or via a different hook.
-          kubectl delete configmap ${{ env.RELEASENAME }}-grafana-dashboard \
-            --namespace ${{ env.NAMESPACE }} --ignore-not-found
+          rm -f ~/.kube/config
+          echo "PR pipeline completed successfully"
+          echo "Add $ACCESS_URL to your /etc/hosts file to access the app in live"
