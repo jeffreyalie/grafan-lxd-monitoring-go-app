@@ -42,7 +42,7 @@ jobs:
   yaml-linting:
     uses: admin/reusable-linting/.gitea/workflows/lint.yaml@main
     with:
-      HELM_DIR: "./helm-chart"
+      HELM_CHART_PATH: "./helm-chart"
 
   go-linting:
     needs: yaml-linting
