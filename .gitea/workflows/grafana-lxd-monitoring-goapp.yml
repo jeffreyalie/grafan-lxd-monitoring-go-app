@@ -98,9 +98,14 @@ jobs:
           HARBOR_ADDRESS=$(echo "$HARBOR_SECRET" | jq -r '.data.data.harbor_addr')
           HARBOR_USERNAME=$(echo "$HARBOR_SECRET" | jq -r '.data.data.kube_username')
           HARBOR_PASSWORD=$(echo "$HARBOR_SECRET" | jq -r '.data.data.kube_password')
-          for v in "$HARBOR_USERNAME" "$HARBOR_PASSWORD"; do
-            [ -n "$v" ] && [ "$v" != "null" ] || { echo "missing harbor creds"; exit 1; }
+
+          for v in "$HARBOR_ADDRESS" "$HARBOR_USERNAME" "$HARBOR_PASSWORD"; do
+            [ -n "$v" ] && [ "$v" != "null" ] || {
+              echo "Missing Harbor credentials or address"
+              exit 1
+            }
           done
+
           echo "::add-mask::$HARBOR_USERNAME"
           echo "::add-mask::$HARBOR_PASSWORD"
           echo "$HARBOR_ADDRESS"
@@ -183,6 +188,13 @@ jobs:
           HARBOR_ADDRESS=$(echo "$HARBOR_SECRET" | jq -r '.data.data.harbor_addr')
           HARBOR_USERNAME=$(echo "$HARBOR_SECRET" | jq -r '.data.data.runner_username')
           HARBOR_PASSWORD=$(echo "$HARBOR_SECRET" | jq -r '.data.data.runner_password')
+
+          for v in "$HARBOR_ADDRESS" "$HARBOR_USERNAME" "$HARBOR_PASSWORD"; do
+            [ -n "$v" ] && [ "$v" != "null" ] || {
+              echo "Missing Harbor credentials or address"
+              exit 1
+            }
+          done
 
           [ -n "$HARBOR_USERNAME" ] && [ "$HARBOR_USERNAME" != "null" ]
           [ -n "$HARBOR_PASSWORD" ] && [ "$HARBOR_PASSWORD" != "null" ]
