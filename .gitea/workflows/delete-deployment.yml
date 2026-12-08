@@ -76,7 +76,7 @@ jobs:
 
           # Use --wait to ensure resources are actually gone before finishing
           helm uninstall "$RELEASE_NAME" \
-            --namespace $NAMESPACE \
+            --namespace "$NAMESPACE" \
             --wait || echo "Release not found, skipping."
 
       - name: Cleanup kubeconfig
