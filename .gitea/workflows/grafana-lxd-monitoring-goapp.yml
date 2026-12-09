@@ -108,7 +108,7 @@ jobs:
 
           echo "::add-mask::$HARBOR_USERNAME"
           echo "::add-mask::$HARBOR_PASSWORD"
-          echo "$HARBOR_ADDRESS"
+          echo "::add-mask::$HARBOR_ADDRESS"
 
           # create openabao secrets to namespace
           : "${NAMESPACE:?NAMESPACE is required}"
